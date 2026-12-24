@@ -7,7 +7,7 @@ PostgreSQL da API e devolve um JWT com `role=customer`, que a API aceita nas rot
 
 Especificação de origem (no repositório `automotive-workshop-api`):
 `specs/cpf-authentication/` (requisitos BR1–BR6, AC1–AC5; design §7) e as decisões D3, D4,
-D19 e D20 de `docs/project/PLANO_FASE_3.md` §6.4.
+D19 e D20 de `docs/project/fase-3/plano.md` §6.4.
 
 ## Diagrama
 
