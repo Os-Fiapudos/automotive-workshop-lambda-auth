@@ -105,7 +105,7 @@ terraform apply -var environment=homologacao -var state_bucket=<state bucket>
 ```
 
 A pipeline (`.github/workflows/ci.yml`) faz o mesmo em `develop` → homologação e `main` →
-produção, **só com `CLOUD_DEPLOY_ENABLED=true`**. Ordem de aplicação entre os repositórios:
+produção, num push ou numa execução manual, **só com `CLOUD_DEPLOY_ENABLED=true`**. Ordem de aplicação entre os repositórios:
 infra-k8s `stacks/cluster` → infra-db → **esta função** → infra-k8s `stacks/edge` (que cria a
 rota e a permissão de invocação a partir dos outputs `function_name`/`invoke_arn`).
 
@@ -113,8 +113,9 @@ rota e a permissão de invocação a partir dos outputs `function_name`/`invoke_
 
 - Repositório no GitHub (org `Os-Fiapudos`), Environments `homologacao`/`producao` com os
   secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (Learner Lab,
-  renovar a cada ~4 h) e as variáveis `TF_STATE_BUCKET`, `AWS_REGION`, `CLOUD_DEPLOY_ENABLED`.
-- Bucket S3 do state (o mesmo dos repositórios de infra).
+  renovar a cada ~4 h, com o `scripts/set-aws-credentials.sh` do infra-k8s) e as variáveis
+  `AWS_REGION`, `CLOUD_DEPLOY_ENABLED` e, opcional, `TF_STATE_BUCKET`.
+- Bucket S3 do state (o mesmo dos repositórios de infra, criado pelo job `cluster` do infra-k8s).
 - `LabRole` precisa permitir à Lambda criar ENIs na VPC e ler os dois segredos — confirmar
   no Learner Lab.
 - A VPC precisa de saída (NAT, criado pelo infra-k8s) ou de um VPC endpoint de Secrets

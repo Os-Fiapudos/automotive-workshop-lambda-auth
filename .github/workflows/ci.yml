@@ -1,6 +1,6 @@
 name: CI
 # Tests, package and Terraform validation on every push/PR; on develop (homologacao) and
-# main (producao), `terraform apply` of the function — only once the repository variable
+# main (producao), on a push or a manual run, `terraform apply` of the function — only once the repository variable
 # CLOUD_DEPLOY_ENABLED is "true", with the Learner Lab credentials stored in the GitHub
 # Environment (they expire after ~4 h: renew them before a deploy — D1).
 on:
@@ -58,7 +58,7 @@ jobs:
 
   deploy:
     needs: [test, package, terraform]
-    if: vars.CLOUD_DEPLOY_ENABLED == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
+    if: vars.CLOUD_DEPLOY_ENABLED == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     runs-on: ubuntu-latest
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'producao' || 'homologacao' }}
@@ -86,6 +86,9 @@ jobs:
           terraform_wrapper: false
       - name: terraform init (S3 state per environment)
         run: |
+          # Without the variable, the bucket infra-k8s scripts/bootstrap-state.sh creates for the account.
+          TF_STATE_BUCKET="${TF_STATE_BUCKET:-automotive-workshop-tfstate-$(aws sts get-caller-identity --query Account --output text)}"
+          echo "TF_STATE_BUCKET=$TF_STATE_BUCKET" >> "$GITHUB_ENV"
           terraform -chdir=terraform init \
             -backend-config="bucket=$TF_STATE_BUCKET" \
             -backend-config="key=lambda-auth/$DEPLOY_ENV.tfstate" \
