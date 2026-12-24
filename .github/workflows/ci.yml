@@ -1,0 +1,107 @@
+name: CI
+# Tests, package and Terraform validation on every push/PR; on develop (homologacao) and
+# main (producao), `terraform apply` of the function — only once the repository variable
+# CLOUD_DEPLOY_ENABLED is "true", with the Learner Lab credentials stored in the GitHub
+# Environment (they expire after ~4 h: renew them before a deploy — D1).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TERRAFORM_VERSION: "1.16.6"
+  GOVULNCHECK_VERSION: v1.7.0
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26"
+          check-latest: true
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test ./...
+      - name: govulncheck
+        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26"
+          check-latest: true
+      - run: scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: function
+          path: build/function.zip
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - run: terraform -chdir=terraform fmt -check -recursive -diff
+      - run: terraform -chdir=terraform init -backend=false -input=false
+      - run: terraform -chdir=terraform validate
+
+  deploy:
+    needs: [test, package, terraform]
+    if: vars.CLOUD_DEPLOY_ENABLED == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && 'producao' || 'homologacao' }}
+    concurrency:
+      group: lambda-auth-${{ github.ref == 'refs/heads/main' && 'producao' || 'homologacao' }}
+      cancel-in-progress: false
+    env:
+      DEPLOY_ENV: ${{ github.ref == 'refs/heads/main' && 'producao' || 'homologacao' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_IN_AUTOMATION: "1"
+      TF_INPUT: "0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: function
+          path: build
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: terraform init (S3 state per environment)
+        run: |
+          terraform -chdir=terraform init \
+            -backend-config="bucket=$TF_STATE_BUCKET" \
+            -backend-config="key=lambda-auth/$DEPLOY_ENV.tfstate" \
+            -backend-config="region=$AWS_REGION" \
+            -backend-config="use_lockfile=true"
+      - name: terraform apply
+        run: |
+          terraform -chdir=terraform apply -auto-approve \
+            -var="environment=$DEPLOY_ENV" -var="aws_region=$AWS_REGION" \
+            -var="state_bucket=$TF_STATE_BUCKET" -var="package_path=../build/function.zip"
+
+  deploy-skipped:
+    needs: [test, package, terraform]
+    if: vars.CLOUD_DEPLOY_ENABLED != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "### Deploy skipped" >> "$GITHUB_STEP_SUMMARY"
+          echo "CLOUD_DEPLOY_ENABLED is not true: the function was built and validated, not deployed." >> "$GITHUB_STEP_SUMMARY"

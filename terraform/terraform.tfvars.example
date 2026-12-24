@@ -1,0 +1,5 @@
+# Copy to <environment>.tfvars (git-ignored) or pass with -var. No credential goes here:
+# the function reads JWT_SECRET and DATABASE_URL from Secrets Manager at runtime.
+environment  = "homologacao"
+aws_region   = "us-east-1"
+state_bucket = "automotive-workshop-tfstate-<account id>"
